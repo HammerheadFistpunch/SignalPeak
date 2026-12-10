@@ -6,7 +6,7 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import colorchooser, messagebox, ttk
 
-import tkintermapview
+from signalpeak_map import SignalPeakMapView
 
 from output_styles import (
     DEFAULT_GAP_COLOR,
@@ -351,7 +351,7 @@ class ViewshedWorkspace(_ViewshedWorkspace):
         ttk.Button(box, text="Update map", command=self._draw_custom).grid(row=8, column=0, columnspan=2, sticky="ew", pady=(7, 0))
         ttk.Button(controls, text="Run custom propagation", command=self.run_custom).pack(fill="x", pady=(10, 0))
         ttk.Label(controls, text="Watts and dBm are equivalent input choices; Signal Peak converts to dBm internally. Custom mode keeps its own site-specific radio controls and operational reserve.", wraplength=340).pack(anchor="w", pady=(8, 0))
-        self.custom_map = tkintermapview.TkinterMapView(map_frame, corner_radius=0)
+        self.custom_map = SignalPeakMapView(map_frame, corner_radius=0)
         self.custom_map.pack(fill="both", expand=True)
         self.custom_map.add_left_click_map_command(self._custom_click)
         self._draw_custom(initial=True)

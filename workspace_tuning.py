@@ -5,7 +5,7 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import messagebox, ttk
 
-import tkintermapview
+from signalpeak_map import SignalPeakMapView
 
 from advanced_workspace import ViewshedWorkspace as _ViewshedWorkspace
 from seed_builder import SeedBuilderDialog as _SeedBuilderDialog
@@ -66,7 +66,7 @@ class SeedBuilderMapDialog(_SeedBuilderDialog):
         ttk.Button(toolbar, text="Standard", command=lambda: self._set_seed_style("standard")).pack(side="right", padx=(0, 4))
         ttk.Button(toolbar, text="Center from fields", command=self._draw_seed_area).pack(side="right", padx=(0, 12))
 
-        self.seed_map = tkintermapview.TkinterMapView(map_panel, corner_radius=0)
+        self.seed_map = SignalPeakMapView(map_panel, corner_radius=0)
         self.seed_map.pack(fill="both", expand=True)
         self.seed_map.add_left_click_map_command(self._seed_click)
         self.seed_attribution = ttk.Label(map_panel)

@@ -66,7 +66,9 @@ Large areas and long station calculation ranges can span many DEM tiles and many
 
 ## Map tiles do not load
 
-Standard and topo basemaps require internet access. Propagation can still use cached DEM data independently of map tile availability.
+Standard and topo basemaps require internet access. Map tiles are cached in `ViewshedData/cache/map_tiles.sqlite`; terrain and propagation use a separate DEM cache.
+
+If a map tile says access is blocked by OpenStreetMap's tile usage policy, update to Signal Peak 2.2.2 or newer. Earlier builds use the map library's generic request identity and preload tiles outside the visible map. Replacing the executable leaves your `ViewshedData` intact. Switching between Standard and Topo can help identify which map provider is unavailable.
 
 ## A run is stuck
 

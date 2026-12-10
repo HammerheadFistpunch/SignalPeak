@@ -33,6 +33,8 @@ datas = [
     ("docs/RELEASE_NOTES_2.0.1.md", "docs"),
     ("docs/RELEASE_NOTES_2.1.0.md", "docs"),
     ("docs/RELEASE_NOTES_2.2.0.md", "docs"),
+    ("docs/RELEASE_NOTES_2.2.1.md", "docs"),
+    ("docs/RELEASE_NOTES_2.2.2.md", "docs"),
     ("docs/SPECIAL_CONSIDERATIONS.md", "docs"),
 ]
 datas += collect_data_files("rasterio")

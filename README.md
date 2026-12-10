@@ -1,6 +1,8 @@
-# Signal Peak 2.2.1
+# Signal Peak 2.2.2
 
 **Signal Peak** is a portable APRS/VHF terrain-propagation analysis application with a map-first Windows desktop workflow. Area, Station, and Custom modes use the same terrain-profile, Longley-Rice/ITM, path-loss, and link-margin foundation.
+
+Version 2.2.2 restores Standard map tiles by identifying Signal Peak to tile servers, caching tiles persistently, and disabling background preloading.
 
 Version 2.2.1 improves USGS 3DEP / TNMAccess DEM reliability and adds a packaged bulk DEM workflow for building reusable offline terrain archives. Exact bbox-scoped NED queries are treated as authoritative, broader discovery remains tile-filtered, and the bulk downloader supports resume-safe downloads, configurable resolution/bbox/output, workers, timeouts, retries, discovery-only mode, and refresh mode.
 

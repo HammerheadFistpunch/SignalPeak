@@ -8,7 +8,7 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import messagebox, ttk
 
-import tkintermapview
+from signalpeak_map import SignalPeakMapView
 
 from viewshed_core import (
     Region,
@@ -150,7 +150,7 @@ class ViewshedWorkspace(ttk.Frame):
         self.area_status = tk.StringVar(value="Choose an area, then find stations. No propagation math runs during this step.")
         ttk.Label(controls, textvariable=self.area_status, wraplength=330).pack(anchor="w", pady=(10, 0))
 
-        self.area_map = tkintermapview.TkinterMapView(map_frame, corner_radius=0)
+        self.area_map = SignalPeakMapView(map_frame, corner_radius=0)
         self.area_map.pack(fill="both", expand=True)
         self.area_map.add_left_click_map_command(self._area_click)
         self._draw_area_boundary(initial=True)
@@ -274,7 +274,7 @@ class ViewshedWorkspace(ttk.Frame):
         ttk.Label(controls, textvariable=self.station_info, wraplength=330).pack(anchor="w", pady=(10, 0))
         ttk.Button(controls, text="Run station propagation", command=self.run_station).pack(fill="x", pady=(8, 0))
 
-        self.station_map = tkintermapview.TkinterMapView(map_frame, corner_radius=0)
+        self.station_map = SignalPeakMapView(map_frame, corner_radius=0)
         self.station_map.pack(fill="both", expand=True)
         self.station_map.set_position(40.7608, -111.8910)
         self.station_map.set_zoom(7)
@@ -355,7 +355,7 @@ class ViewshedWorkspace(ttk.Frame):
         ttk.Button(controls, text="Run custom propagation", command=self.run_custom).pack(fill="x", pady=(10, 0))
         ttk.Label(controls, text="Link budget uses the same receiver assumptions as the reference mobile profile, with a 10 dB operational reserve.", wraplength=340).pack(anchor="w", pady=(8, 0))
 
-        self.custom_map = tkintermapview.TkinterMapView(map_frame, corner_radius=0)
+        self.custom_map = SignalPeakMapView(map_frame, corner_radius=0)
         self.custom_map.pack(fill="both", expand=True)
         self.custom_map.add_left_click_map_command(self._custom_click)
         self._draw_custom(initial=True)
@@ -437,7 +437,7 @@ class ViewshedWorkspace(ttk.Frame):
         self.correct_status = tk.StringVar(value=f"User corrections: {user_override_path()}")
         ttk.Label(controls, textvariable=self.correct_status, wraplength=350).pack(anchor="w", pady=(8, 0))
 
-        self.correction_map = tkintermapview.TkinterMapView(map_frame, corner_radius=0)
+        self.correction_map = SignalPeakMapView(map_frame, corner_radius=0)
         self.correction_map.pack(fill="both", expand=True)
         self.correction_map.add_left_click_map_command(self._correction_click)
         self.correction_map.set_position(40.7608, -111.8910); self.correction_map.set_zoom(7)
