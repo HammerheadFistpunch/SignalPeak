@@ -313,6 +313,27 @@ def _propagation_profile(settings: dict) -> dict:
     return {key: value for key, value in settings.items() if key not in OUTPUT_ONLY_KEYS}
 
 
+def _same_saved_value(first, second) -> bool:
+    """Ignore sub-millimeter unit-display round trips, not actual input changes."""
+    if isinstance(first, (int, float)) and not isinstance(first, bool) and isinstance(second, (int, float)) and not isinstance(second, bool):
+        return math.isclose(first, second, rel_tol=1e-10, abs_tol=1e-8)
+    return first == second
+
+
+def _same_region(first: Region, second: Region) -> bool:
+    return (
+        math.isclose(first.center_lat, second.center_lat, rel_tol=0, abs_tol=1e-9)
+        and math.isclose(first.center_lon, second.center_lon, rel_tol=0, abs_tol=1e-9)
+        and math.isclose(first.radius_km, second.radius_km, rel_tol=0, abs_tol=1e-6)
+    )
+
+
+def _same_profile(first: dict, second: dict) -> bool:
+    return first.keys() == second.keys() and all(
+        _same_saved_value(first[key], second[key]) for key in first
+    )
+
+
 def _run_signature(job: JobConfig) -> dict:
     return {
         "revision": job.pipeline_revision,
@@ -366,9 +387,9 @@ def _reuse_output_inputs(job: JobConfig, stations: list[dict], colocation_map: d
         return None
     if (source.pipeline_revision != PIPELINE_REVISION
             or job.pipeline_revision != PIPELINE_REVISION
-            or source.region != job.region or source.mode != job.mode
-            or source.propagation_radius_km != job.propagation_radius_km
-            or _propagation_profile(source.radio_settings) != _propagation_profile(job.radio_settings)
+            or not _same_region(source.region, job.region) or source.mode != job.mode
+            or not _same_saved_value(source.propagation_radius_km, job.propagation_radius_km)
+            or not _same_profile(_propagation_profile(source.radio_settings), _propagation_profile(job.radio_settings))
             or load_station_records(Path(source.filtered_stations)) != load_station_records(Path(job.filtered_stations))):
         print("Propagation inputs changed; calculating a fresh run.")
         return None

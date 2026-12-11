@@ -1,12 +1,14 @@
 from __future__ import annotations
 
+import math
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
 from help_workspace import ViewshedWorkspace as _ViewshedWorkspace
+from operator_tools_workspace import KM_PER_MI, M_PER_FT
 from viewshed_core import (
-    OUTPUT_ONLY_KEYS, JobConfig, Region, _propagation_profile,
+    OUTPUT_ONLY_KEYS, JobConfig, Region, _propagation_profile, _same_saved_value,
     load_station_records, portable_data_root, prepare_job,
 )
 
@@ -79,9 +81,9 @@ class ViewshedWorkspace(_ViewshedWorkspace):
             ("Center longitude", old.region.center_lon, new.region.center_lon),
             ("Area radius (km)", old.region.radius_km, new.region.radius_km),
         ):
-            if before != after:
+            if not _same_saved_value(before, after):
                 changes.append(f"{label}: {before:g} → {after:g}")
-        if old.propagation_radius_km != new.propagation_radius_km:
+        if not _same_saved_value(old.propagation_radius_km, new.propagation_radius_km):
             changes.append(
                 f"Station coverage radius (km): {old.propagation_radius_km:g} → {new.propagation_radius_km:g}"
             )
@@ -95,7 +97,7 @@ class ViewshedWorkspace(_ViewshedWorkspace):
         profile = lambda job: {k: v for k, v in _propagation_profile(job.radio_settings).items() if k not in planned}
         old_profile, new_profile = profile(old), profile(new)
         for key in sorted(old_profile.keys() | new_profile.keys()):
-            if old_profile.get(key) != new_profile.get(key):
+            if not _same_saved_value(old_profile.get(key), new_profile.get(key)):
                 changes.append(f"{key}: {old_profile.get(key)} → {new_profile.get(key)}")
         if any(old.ui_state.get(k) != new.ui_state.get(k) for k in ("terrain_detail_mode", "memory_limit_gb")):
             changes.append("Resources: terrain detail or memory limit changed")
@@ -122,7 +124,7 @@ class ViewshedWorkspace(_ViewshedWorkspace):
             "area_digi", "area_igate", "station_call", "station_radius",
             "custom_lat", "custom_lon", "custom_radius", "custom_height",
             "custom_power_w", "custom_gain", "custom_freq",
-            "output_preset", "advanced_power_watts",
+            "output_preset", "advanced_power_watts", "unit_mode",
             "terrain_detail_mode", "memory_limit_gb",
         )
         state = {}
@@ -131,6 +133,20 @@ class ViewshedWorkspace(_ViewshedWorkspace):
             if isinstance(var, tk.Variable):
                 state[name] = var.get()
         return state
+
+    def _display_distance(self, km: float) -> str:
+        return f"{float(km) / KM_PER_MI:.12g}" if self._imperial else str(km)
+
+    def _display_height(self, meters: float) -> str:
+        return f"{float(meters) / M_PER_FT:.12g}" if self._imperial else str(meters)
+
+    @staticmethod
+    def _same_region(first: Region | None, second: Region) -> bool:
+        return first is not None and (
+            math.isclose(first.center_lat, second.center_lat, abs_tol=1e-9)
+            and math.isclose(first.center_lon, second.center_lon, abs_tol=1e-9)
+            and math.isclose(first.radius_km, second.radius_km, abs_tol=1e-6)
+        )
 
     def _area_acquired(self, records: list[dict]) -> None:
         super()._area_acquired(records)
@@ -145,7 +161,7 @@ class ViewshedWorkspace(_ViewshedWorkspace):
             return
         try:
             region, prop, types = self._area_values()
-            if self._area_records and self._area_records_region != region:
+            if self._area_records and not self._same_region(self._area_records_region, region):
                 raise ValueError("The area changed. Find stations for the new center/radius before saving.")
             radio = self._advanced_settings(persist=False)
             _, path = prepare_job(
@@ -179,10 +195,14 @@ class ViewshedWorkspace(_ViewshedWorkspace):
             records = load_station_records(Path(job.filtered_stations))
             state = job.ui_state
             self.app.source_var.set(job.station_source)
+            saved_units = state.get("unit_mode")
+            if saved_units in {"metric", "imperial"} and saved_units != self.unit_mode.get():
+                self.unit_mode.set(saved_units)
+                self._apply_unit_mode()
             self.area_lat.set(str(job.region.center_lat))
             self.area_lon.set(str(job.region.center_lon))
-            self.area_radius.set(str(job.region.radius_km))
-            self.area_prop.set(str(job.propagation_radius_km))
+            self.area_radius.set(self._display_distance(job.region.radius_km))
+            self.area_prop.set(self._display_distance(job.propagation_radius_km))
             self.area_digi.set("digi" in job.include_types)
             self.area_igate.set("igate" in job.include_types)
             if getattr(self, "_advanced_power_is_watts_current", False):
@@ -190,13 +210,16 @@ class ViewshedWorkspace(_ViewshedWorkspace):
             for name, value in job.radio_settings.items():
                 var = self._advanced_vars.get(name)
                 if var is not None:
-                    var.set(str(value))
+                    var.set(self._display_height(value) if name in {
+                        "antenna_height_digi_m", "antenna_height_igate_m", "observer_height_m"
+                    } else str(value))
             # Power entry can be displayed in watts; convert after restoring dBm.
             self.advanced_power_watts.set(bool(state.get("advanced_power_watts", False)))
             if self.advanced_power_watts.get():
                 self._convert_advanced_power_display(True)
             for name, value in state.items():
-                if name in {"advanced_power_watts", "area_lat", "area_lon", "area_radius", "area_prop", "area_digi", "area_igate"}:
+                if name in {"advanced_power_watts", "area_lat", "area_lon", "area_radius", "area_prop", "area_digi", "area_igate", "unit_mode", "station_radius",
+                            "custom_radius", "custom_height"}:
                     continue
                 var = getattr(self, name, None)
                 if isinstance(var, tk.Variable):
@@ -238,13 +261,13 @@ class ViewshedWorkspace(_ViewshedWorkspace):
                 self._station_records[call] = rec
                 self.station_combo["values"] = sorted(self._station_records)
                 self.station_call.set(call)
-                self.station_radius.set(str(job.propagation_radius_km))
+                self.station_radius.set(self._display_distance(job.propagation_radius_km))
                 self._station_selected()
             if job.mode == "custom":
                 self.custom_lat.set(str(state.get("custom_lat", job.region.center_lat)))
                 self.custom_lon.set(str(state.get("custom_lon", job.region.center_lon)))
-                self.custom_radius.set(str(state.get("custom_radius", job.propagation_radius_km)))
-                self.custom_height.set(str(state.get("custom_height", output.get("antenna_height_digi_m", 20))))
+                self.custom_radius.set(self._display_distance(job.propagation_radius_km))
+                self.custom_height.set(self._display_height(output.get("antenna_height_digi_m", 20)))
                 self.custom_power_w.set(str(state.get(
                     "custom_power_w", round(10 ** ((float(output.get("tx_power_dbm", 47)) - 30) / 10), 3)
                 )))
