@@ -2,7 +2,7 @@ name: Build Signal Peak Windows executable
 
 on:
   push:
-    branches: [main, CONUS, "2.1"]
+    branches: [main, DEV, CONUS, "2.1"]
   workflow_dispatch:
 
 permissions:
@@ -37,6 +37,9 @@ jobs:
             throw "Invalid Signal Peak release version: $version"
           }
           "version=$version" >> $env:GITHUB_OUTPUT
+          $artifactName = "Signal-Peak-Windows-$version"
+          if ($env:GITHUB_REF_NAME -eq "DEV") { $artifactName += "-DEV" }
+          "artifact_name=$artifactName" >> $env:GITHUB_OUTPUT
 
       - name: Generate Signal Peak application icon
         shell: pwsh
@@ -55,6 +58,6 @@ jobs:
       - name: Upload SignalPeak.exe
         uses: actions/upload-artifact@v4
         with:
-          name: Signal-Peak-Windows-${{ steps.version.outputs.version }}
+          name: ${{ steps.version.outputs.artifact_name }}
           path: dist/SignalPeak.exe
           if-no-files-found: error
