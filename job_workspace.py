@@ -5,7 +5,10 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
 from help_workspace import ViewshedWorkspace as _ViewshedWorkspace
-from viewshed_core import JobConfig, Region, _propagation_profile, load_station_records, portable_data_root, prepare_job
+from viewshed_core import (
+    OUTPUT_ONLY_KEYS, JobConfig, Region, _propagation_profile,
+    load_station_records, portable_data_root, prepare_job,
+)
 
 
 class ViewshedWorkspace(_ViewshedWorkspace):
@@ -71,38 +74,44 @@ class ViewshedWorkspace(_ViewshedWorkspace):
         previous = load_station_records(Path(old.filtered_stations))
         current = load_station_records(Path(new.filtered_stations))
         changes = []
-        if old.region != new.region:
-            changes.append("Area center or radius")
+        for label, before, after in (
+            ("Center latitude", old.region.center_lat, new.region.center_lat),
+            ("Center longitude", old.region.center_lon, new.region.center_lon),
+            ("Area radius (km)", old.region.radius_km, new.region.radius_km),
+        ):
+            if before != after:
+                changes.append(f"{label}: {before:g} → {after:g}")
         if old.propagation_radius_km != new.propagation_radius_km:
-            changes.append("Station coverage radius")
+            changes.append(
+                f"Station coverage radius (km): {old.propagation_radius_km:g} → {new.propagation_radius_km:g}"
+            )
         if old.mode != new.mode or previous != current:
-            changes.append("Station selection or corrected station data")
+            changes.append(f"Station snapshot: {len(previous)} → {len(current)}; selection or values changed")
         planned = {
             "dem_merge_max_dimension", "analysis_dem_max_dimension", "cpu_workers",
             "terrain_detail_mode", "terrain_detail_actual_m", "terrain_resource_plan",
             "worker_dem_max_px",
         }
         profile = lambda job: {k: v for k, v in _propagation_profile(job.radio_settings).items() if k not in planned}
-        if profile(old) != profile(new):
-            changes.append("Propagation settings")
+        old_profile, new_profile = profile(old), profile(new)
+        for key in sorted(old_profile.keys() | new_profile.keys()):
+            if old_profile.get(key) != new_profile.get(key):
+                changes.append(f"{key}: {old_profile.get(key)} → {new_profile.get(key)}")
         if any(old.ui_state.get(k) != new.ui_state.get(k) for k in ("terrain_detail_mode", "memory_limit_gb")):
-            changes.append("Resource settings")
-        output_changed = any(
-            old.radio_settings.get(k) != new.radio_settings.get(k)
-            for k in old.radio_settings.keys() | new.radio_settings.keys()
-            if k not in planned
-        )
-        if output_changed and "Propagation settings" not in changes:
-            changes.append("Output settings")
+            changes.append("Resources: terrain detail or memory limit changed")
+        for key in sorted(OUTPUT_ONLY_KEYS):
+            if old.radio_settings.get(key) != new.radio_settings.get(key):
+                changes.append(f"Output {key}: {old.radio_settings.get(key)} → {new.radio_settings.get(key)}")
         if not changes:
             changes.append("No input changes")
-        output_only = changes == ["Output settings"] or changes == ["No input changes"]
+        output_only = all(change.startswith("Output ") or change == "No input changes" for change in changes)
         work = ("Saved station rasters may be reused if the run manifest and resource plan match; "
                 "coverage products will be rebuilt." if output_only else
                 "A fresh propagation run will be made. The DEM tile cache can still be reused.")
         return messagebox.askokcancel(
             "Review rerun",
-            "Changes from the opened job:\n• " + "\n• ".join(changes) +
+            "Changes from the opened job:\n• " + "\n• ".join(changes[:14]) +
+            (f"\n• …and {len(changes) - 14} more" if len(changes) > 14 else "") +
             "\n\n" + work + "\n\nThe original job will be kept.",
             parent=self,
         )
