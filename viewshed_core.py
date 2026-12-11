@@ -19,6 +19,7 @@ from station_sources import acquire_station_cache
 
 APP_VERSION = "2.2.2"
 USER_OVERRIDE_ENV = "VIEWSHED_LOCATION_OVERRIDE_PATH"
+PIPELINE_REVISION = "saved-rerun-v1"
 
 
 @dataclass(frozen=True)
@@ -47,6 +48,9 @@ class JobConfig:
     mode: str = "area"
     frozen_stations: bool = False
     radio_settings: dict = field(default_factory=dict)
+    source_job: str = ""
+    ui_state: dict = field(default_factory=dict)
+    pipeline_revision: str = ""
 
     def to_json(self, path: Path) -> None:
         path.write_text(json.dumps(asdict(self), indent=2), encoding="utf-8")
@@ -58,6 +62,9 @@ class JobConfig:
         raw.setdefault("mode", "area")
         raw.setdefault("frozen_stations", False)
         raw.setdefault("radio_settings", {})
+        raw.setdefault("source_job", "")
+        raw.setdefault("ui_state", {})
+        raw.setdefault("pipeline_revision", "")
         return cls(**raw)
 
 
@@ -219,6 +226,8 @@ def prepare_job(
     selected_records: list[dict] | None = None,
     radio_settings: dict | None = None,
     frozen_stations: bool = False,
+    source_job: str = "",
+    ui_state: dict | None = None,
 ) -> tuple[JobConfig, Path]:
     region.validate()
     if not station_source.exists() and selected_records is None:
@@ -230,6 +239,10 @@ def prepare_job(
 
     stamp = time.strftime("%Y%m%d-%H%M%S")
     job_dir = portable_data_root() / "jobs" / stamp
+    suffix = 1
+    while job_dir.exists():
+        job_dir = portable_data_root() / "jobs" / f"{stamp}-{suffix}"
+        suffix += 1
     output_dir = job_dir / "output"
     work_dir = output_dir / "work"
     work_dir.mkdir(parents=True, exist_ok=True)
@@ -253,6 +266,9 @@ def prepare_job(
         mode=mode,
         frozen_stations=frozen_stations or selected_records is not None,
         radio_settings=dict(radio_settings or {}),
+        source_job=source_job,
+        ui_state=dict(ui_state or {}),
+        pipeline_revision=PIPELINE_REVISION,
     )
     job_file = job_dir / "job.json"
     cfg.to_json(job_file)
@@ -282,6 +298,121 @@ def _job_stations(job: JobConfig) -> list[dict]:
     )
     Path(job.filtered_stations).write_text(json.dumps(records, indent=2), encoding="utf-8")
     return records
+
+
+# Settings used only to render products from existing propagation rasters.
+OUTPUT_ONLY_KEYS = frozenset({
+    "network_heatmap_band_db", "overlay_alpha", "output_stations",
+    "output_network_heatmap", "output_positive", "output_gaps",
+    "output_redundancy", "output_per_station_heatmaps", "heatmap_colors",
+    "positive_color", "gap_color", "redundancy_colors",
+})
+
+
+def _propagation_profile(settings: dict) -> dict:
+    return {key: value for key, value in settings.items() if key not in OUTPUT_ONLY_KEYS}
+
+
+def _run_signature(job: JobConfig) -> dict:
+    return {
+        "revision": job.pipeline_revision,
+        "region": asdict(job.region),
+        "mode": job.mode,
+        "radius": job.propagation_radius_km,
+        "radio": _propagation_profile(job.radio_settings),
+        "stations": load_station_records(Path(job.filtered_stations)),
+    }
+
+
+def _file_stamp(path: Path) -> dict:
+    stat = path.stat()
+    return {"size": stat.st_size, "mtime_ns": stat.st_mtime_ns}
+
+
+def _write_run_manifest(job: JobConfig, dem: Path, results: list) -> None:
+    # Written only after all products succeed, so a failed job cannot pose as a completed source.
+    manifest = {
+        "signature": _run_signature(job),
+        "dem": str(dem),
+        "dem_stamp": _file_stamp(dem),
+        "rasters": {str(path): _file_stamp(Path(path)) for _, path in results},
+    }
+    path = Path(job.job_dir) / "run_manifest.json"
+    path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+
+
+def _reuse_output_inputs(job: JobConfig, stations: list[dict], colocation_map: dict):
+    """Reuse a saved run only when every propagation input and raster is present."""
+    if not job.source_job:
+        return None
+    source_file = Path(job.source_job).resolve()
+    if source_file == (Path(job.job_dir) / "job.json").resolve():
+        raise ValueError("A job cannot use itself as its rerun source.")
+    if not source_file.is_file():
+        raise FileNotFoundError(f"Source job is missing: {source_file}")
+    source = JobConfig.from_json(source_file)
+    source_work = Path(source.job_dir) / "output" / "work"
+    manifest_file = Path(source.job_dir) / "run_manifest.json"
+    if not manifest_file.is_file():
+        print("Source run has no completed input manifest; calculating a fresh run.")
+        return None
+    try:
+        manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
+        if manifest["signature"] != _run_signature(source):
+            print("Saved source job changed after computation; calculating a fresh run.")
+            return None
+    except (OSError, ValueError, KeyError, TypeError):
+        print("Source run manifest is invalid; calculating a fresh run.")
+        return None
+    if (source.pipeline_revision != PIPELINE_REVISION
+            or job.pipeline_revision != PIPELINE_REVISION
+            or source.region != job.region or source.mode != job.mode
+            or source.propagation_radius_km != job.propagation_radius_km
+            or _propagation_profile(source.radio_settings) != _propagation_profile(job.radio_settings)
+            or load_station_records(Path(source.filtered_stations)) != load_station_records(Path(job.filtered_stations))):
+        print("Propagation inputs changed; calculating a fresh run.")
+        return None
+    dem = source_work / "analysis_dem.tif"
+    if not dem.is_file():
+        dem = source_work / "utah_dem.tif"
+    if not dem.is_file():
+        print("Source analysis DEM is unavailable; calculating a fresh run.")
+        return None
+    if manifest.get("dem") != str(dem) or manifest.get("dem_stamp") != _file_stamp(dem):
+        print("Source analysis DEM changed; calculating a fresh run.")
+        return None
+    import rasterio
+    from rasterio.transform import Affine
+    try:
+        with rasterio.open(dem) as dataset:
+            if not dataset.crs or dataset.transform == Affine.identity():
+                raise ValueError("Source DEM has no usable georeferencing.")
+            dataset.read(1, window=((0, 1), (0, 1)))
+    except (OSError, ValueError, rasterio.errors.RasterioError):
+        print("Source analysis DEM cannot be read; calculating a fresh run.")
+        return None
+    results = []
+    for station in stations:
+        call = str(station["callsign"])
+        canonical = colocation_map.get(call, call)
+        safe = canonical.replace("-", "_").replace("/", "_").replace(" ", "_")
+        raster = source_work / f"viewshed_{safe}.tif"
+        if not raster.is_file():
+            print(f"Source raster missing for {call}; calculating a fresh run.")
+            return None
+        if manifest.get("rasters", {}).get(str(raster)) != _file_stamp(raster):
+            print(f"Source raster changed for {call}; calculating a fresh run.")
+            return None
+        try:
+            with rasterio.open(raster) as dataset:
+                if not dataset.crs or dataset.transform == Affine.identity():
+                    raise ValueError("Source raster has no usable georeferencing.")
+                dataset.read(1, window=((0, 1), (0, 1)))
+        except (OSError, ValueError, rasterio.errors.RasterioError):
+            print(f"Source raster unreadable for {call}; calculating a fresh run.")
+            return None
+        results.append((station, raster))
+    return dem, results
 
 
 def run_legacy_worker(job_file: Path) -> Path:
@@ -347,10 +478,14 @@ def run_legacy_worker(job_file: Path) -> Path:
         raise RuntimeError("No valid stations remained after propagation-engine validation.")
     print(f"Using {len(stations)} station(s) in propagation engine.")
 
-    source_dem = prepare_usgs_dem(stations, cfg, work_dir)
-    analysis_dem = prepare_analysis_dem(source_dem, work_dir, max_dimension=8000)
-
-    results = engine.compute_viewsheds(stations, analysis_dem, cfg, work_dir, colocation_map=colocation_map)
+    reused = _reuse_output_inputs(job, stations, colocation_map)
+    if reused is None:
+        source_dem = prepare_usgs_dem(stations, cfg, work_dir)
+        analysis_dem = prepare_analysis_dem(source_dem, work_dir, max_dimension=8000)
+        results = engine.compute_viewsheds(stations, analysis_dem, cfg, work_dir, colocation_map=colocation_map)
+    else:
+        analysis_dem, results = reused
+        print(f"Reusing {len(results)} saved station rasters; skipping DEM preparation and ITM.")
     if not results:
         raise RuntimeError("The propagation engine produced no station viewsheds.")
 
@@ -360,6 +495,8 @@ def run_legacy_worker(job_file: Path) -> Path:
 
     final_tif = output_dir / "coverage_count.tif"
     shutil.copy2(coverage_path, final_tif)
+    if reused is None:
+        _write_run_manifest(job, analysis_dem, results)
     print(f"KMZ: {kmz_path}")
     print(f"GeoTIFF: {final_tif}")
     return output_dir
@@ -378,3 +515,4 @@ def self_test() -> str:
         f"{len(selected)} selected in smoke region; location quality "
         f"H/M/L={quality['HIGH']}/{quality['MEDIUM']}/{quality['LOW']}"
     )
+

@@ -25,6 +25,7 @@ Signal Peak is free and open-source software licensed under the **GNU General Pu
 - [Station Data](docs/STATION_DATA.md)
 - [Location Corrections](docs/LOCATION_CORRECTIONS.md)
 - [Outputs](docs/OUTPUTS.md)
+- [Saved jobs and reruns](docs/SAVED_JOBS.md)
 - [Troubleshooting](docs/TROUBLESHOOTING.md)
 - [DEM Bulk Downloader](docs/DEM_BULK_DOWNLOADER.md)
 - [Dependencies / Licenses](docs/LICENSES_AND_DEPENDENCIES.md)
@@ -73,7 +74,7 @@ An optional **Memory limit (GB)** caps the RAM Signal Peak plans around. `0` mea
 
 ### Output
 
-The Output tab controls presentation independently from propagation math. Current layers include:
+The Output tab controls exported layers and presentation. The maximum displayed margin is applied while propagation rasters are computed, so changing it requires fresh propagation. Current layers include:
 
 - Station pins / metadata
 - Composite heat map
@@ -114,7 +115,7 @@ Jobs are written under:
 ViewshedData/jobs/<timestamp>/output/
 ```
 
-After completion, the UI provides **Open Output Folder**, **Open KMZ**, and **Open GeoTIFF**.
+After completion, the UI provides **Open Output Folder**, **Open KMZ**, and **Open GeoTIFF**. **Save Job** and **Open Job** restore the Area center/radius, reviewed stations, and run settings. An Area rerun compares inputs to a completed source run and reuses the saved DEM and station rasters for output-only changes when verified; other changes run propagation again. See [Saved jobs and reruns](docs/SAVED_JOBS.md).
 
 ## Run from source
 
@@ -144,3 +145,4 @@ The release version is stored in `VERSION`. GitHub Actions reads that value, pac
 ## Modeling caution
 
 Signal Peak generates predicted VHF coverage. APRS positions and infrastructure inventories can be incomplete; actual ERP, antenna pattern, feedline loss, clutter, foliage, local noise, weather, and receiver installation are not fully known or modeled. Results are planning/analysis predictions, not communications guarantees.
+
