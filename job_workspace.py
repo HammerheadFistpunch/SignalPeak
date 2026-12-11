@@ -134,11 +134,22 @@ class ViewshedWorkspace(_ViewshedWorkspace):
                 state[name] = var.get()
         return state
 
-    def _display_distance(self, km: float) -> str:
-        return f"{float(km) / KM_PER_MI:.12g}" if self._imperial else str(km)
+    @staticmethod
+    def _display_measurement(metric_value: float, factor: float, minimum: float, maximum: float) -> str:
+        metric_value = float(metric_value)
+        shown = f"{metric_value / factor:.12g}"
+        # An endpoint must not round just beyond its validation limit when converted back.
+        if minimum <= metric_value <= maximum and not minimum <= float(shown) * factor <= maximum:
+            shown = repr(metric_value / factor)
+        return shown
 
-    def _display_height(self, meters: float) -> str:
-        return f"{float(meters) / M_PER_FT:.12g}" if self._imperial else str(meters)
+    def _display_distance(self, km: float, maximum: float = 500.0) -> str:
+        return (self._display_measurement(km, KM_PER_MI, 1.0, maximum)
+                if self._imperial else str(km))
+
+    def _display_height(self, meters: float, maximum: float = 500.0) -> str:
+        return (self._display_measurement(meters, M_PER_FT, 0.1, maximum)
+                if self._imperial else str(meters))
 
     @staticmethod
     def _same_region(first: Region | None, second: Region) -> bool:
@@ -201,7 +212,7 @@ class ViewshedWorkspace(_ViewshedWorkspace):
                 self._apply_unit_mode()
             self.area_lat.set(str(job.region.center_lat))
             self.area_lon.set(str(job.region.center_lon))
-            self.area_radius.set(self._display_distance(job.region.radius_km))
+            self.area_radius.set(self._display_distance(job.region.radius_km, maximum=1000.0))
             self.area_prop.set(self._display_distance(job.propagation_radius_km))
             self.area_digi.set("digi" in job.include_types)
             self.area_igate.set("igate" in job.include_types)
@@ -210,13 +221,16 @@ class ViewshedWorkspace(_ViewshedWorkspace):
             for name, value in job.radio_settings.items():
                 var = self._advanced_vars.get(name)
                 if var is not None:
-                    var.set(self._display_height(value) if name in {
+                    var.set(self._display_height(value, maximum=100.0 if name == "observer_height_m" else 500.0) if name in {
                         "antenna_height_digi_m", "antenna_height_igate_m", "observer_height_m"
                     } else str(value))
             # Power entry can be displayed in watts; convert after restoring dBm.
             self.advanced_power_watts.set(bool(state.get("advanced_power_watts", False)))
             if self.advanced_power_watts.get():
                 self._convert_advanced_power_display(True)
+                dbm = job.radio_settings.get("tx_power_dbm")
+                if dbm is not None:
+                    self._advanced_vars["tx_power_dbm"].set(f"{10 ** ((float(dbm) - 30) / 10):.12g}")
             for name, value in state.items():
                 if name in {"advanced_power_watts", "area_lat", "area_lon", "area_radius", "area_prop", "area_digi", "area_igate", "unit_mode", "station_radius",
                             "custom_radius", "custom_height"}:
